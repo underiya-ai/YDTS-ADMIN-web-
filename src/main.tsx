@@ -1,0 +1,394 @@
+import { useEffect, useState, useRef } from "react";
+import { createRoot } from "react-dom/client";
+import {
+  GraduationCap,
+  LibraryBig,
+  FolderOpen,
+  FilePenLine,
+  CheckCircle2,
+  Plus,
+  Search,
+  Download,
+  Pencil,
+  Trash2,
+  X,
+  FileText,
+  HardDrive,
+  ChevronRight,
+  Layers,
+  Image,
+  Video,
+} from "lucide-react";
+import { load, save, categories, type Material } from "./library";
+import "@fontsource-variable/inter";
+import "./style.css";
+
+function download(file: File) {
+  const url = URL.createObjectURL(file),
+    a = document.createElement("a");
+  a.href = url;
+  a.download = file.name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
+const filters = ["All materials", "Published", "Drafts"];
+function App() {
+  const [items, setItems] = useState<Material[]>([]),
+    [ready, setReady] = useState(false),
+    [error, setError] = useState(""),
+    [busy, setBusy] = useState(false);
+  const [query, search] = useState(""),
+    [category, select] = useState(""),
+    [filter, choose] = useState(0),
+    [folders, showFolders] = useState(false);
+  const [editing, edit] = useState<Material>(),
+    [deleting, remove] = useState(false);
+  const [version, bump] = useState(0);
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    load()
+      .then((data) => {
+        setItems(data);
+        setReady(true);
+      })
+      .catch(() =>
+        setError(
+          "Unable to open browser storage. Enable site data and reload.",
+        ),
+      );
+  }, []);
+  function open(item?: Material, del = false) {
+    bump((v) => v + 1);
+    edit(item);
+    remove(del);
+    setError("");
+    dialog.current?.showModal();
+  }
+  function navigate(index: number, cat = "") {
+    showFolders(false);
+    choose(index);
+    select(cat);
+    search("");
+  }
+  async function commit(next: Material[], reset = false) {
+    setBusy(true);
+    try {
+      await save(next);
+      setItems(next);
+      if (reset) navigate(0);
+      dialog.current?.close();
+      setError("");
+    } catch {
+      setError(
+        "Could not save changes. Check available browser storage and try again.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+  const groups = [
+    items,
+    items.filter((i) => i.published),
+    items.filter((i) => !i.published),
+  ];
+  const visible = groups[filter].filter(
+    (i) =>
+      (!category || category === i.category) &&
+      [i.title, i.file.name, i.category]
+        .join(" ")
+        .toLowerCase()
+        .includes(query.trim().toLowerCase()),
+  );
+  return (
+    <>
+      <aside>
+        <div className="brand">
+          <GraduationCap size={34} />
+          <strong>
+            YTDS <small>EDU TECH</small>
+          </strong>
+        </div>
+        <div className="label">CONTENT</div>
+        <nav>
+          {[LibraryBig, CheckCircle2, FilePenLine, FolderOpen].map(
+            (Icon, i) => (
+              <button
+                key={i}
+                className={(folders ? 3 : filter) === i ? "active" : ""}
+                onClick={() => (i === 3 ? showFolders(true) : navigate(i))}
+              >
+                <Icon size={18} />
+                {["Materials", "Published", "Drafts", "Categories"][i]}
+              </button>
+            ),
+          )}
+        </nav>
+        <div className="local">
+          <HardDrive size={18} /> Local preview
+        </div>
+      </aside>
+      <main>
+        <header>
+          Admin <ChevronRight size={15} />{" "}
+          <b>{folders ? "Categories" : "Materials"}</b>
+          <span className="avatar">AD</span>
+        </header>
+        <section>
+          <div className="heading">
+            <div>
+              <h1>
+                {folders
+                  ? "Categories"
+                  : filter
+                    ? filters[filter]
+                    : "Study materials"}
+              </h1>
+              <p>
+                {folders
+                  ? "Browse materials by app category."
+                  : "Manage learning resources for YTDS Edu Tech."}
+              </p>
+            </div>
+            <button
+              className="primary"
+              disabled={!ready}
+              onClick={() => open()}
+            >
+              <Plus size={19} />
+              Add material
+            </button>
+          </div>
+          {error && !dialog.current?.open && <p role="alert">{error}</p>}
+          {!ready ? (
+            "Loading library…"
+          ) : folders ? (
+            <div className="grid">
+              {categories.map((cat) => (
+                <button key={cat} onClick={() => navigate(0, cat)}>
+                  <FolderOpen />
+                  {cat}
+                  <b>{items.filter((i) => i.category === cat).length}</b>
+                </button>
+              ))}
+            </div>
+          ) : (
+            <>
+              <div className="stats">
+                {[Layers, CheckCircle2, FilePenLine].map((Icon, i) => (
+                  <button key={i} onClick={() => navigate(i)}>
+                    <span className={"icon c" + i}>
+                      <Icon />
+                    </span>
+                    <div>
+                      {filters[i]}
+                      <strong>{groups[i].length}</strong>
+                    </div>
+                  </button>
+                ))}
+              </div>
+              <article>
+                <div className="tools">
+                  <label className="search">
+                    <Search size={18} />
+                    <input
+                      type="search"
+                      aria-label="Search materials"
+                      placeholder="Search materials..."
+                      value={query}
+                      onChange={(e) => search(e.target.value)}
+                    />
+                  </label>
+                  <select
+                    aria-label="Filter category"
+                    value={category}
+                    onChange={(e) => select(e.target.value)}
+                  >
+                    <option value="">All categories</option>
+                    {categories.map((c) => (
+                      <option key={c}>{c}</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="row titles">
+                  <span>Material</span>
+                  <span>Category</span>
+                  <span>Status</span>
+                  <span>Last updated</span>
+                  <span>Actions</span>
+                </div>
+                {visible.map((item) => {
+                  const { file, title, published } = item;
+                  const Icon = file.type.startsWith("image")
+                    ? Image
+                    : file.type.startsWith("video")
+                      ? Video
+                      : FileText;
+                  return (
+                    <div className="row" key={item.id}>
+                      <div className="name">
+                        <span className="icon">
+                          <Icon size={19} />
+                        </span>
+                        <div>
+                          {title}
+                          <small>{file.name}</small>
+                        </div>
+                      </div>
+                      <span>{item.category}</span>
+                      <span className={published ? "live" : "draft"}>
+                        {published ? "Published" : "Draft"}
+                      </span>
+                      <time>
+                        {new Date(item.updated).toLocaleDateString("en-GB", {
+                          day: "numeric",
+                          month: "short",
+                          year: "numeric",
+                        })}
+                      </time>
+                      <div className="actions">
+                        <button title="Download" onClick={() => download(file)}>
+                          <Download />
+                        </button>
+                        <button title="Edit" onClick={() => open(item)}>
+                          <Pencil />
+                        </button>
+                        <button title="Delete" onClick={() => open(item, true)}>
+                          <Trash2 />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+                <footer>
+                  {visible.length
+                    ? "Showing " +
+                      visible.length +
+                      " of " +
+                      groups[filter].length +
+                      " materials"
+                    : "No materials found"}
+                </footer>
+              </article>
+            </>
+          )}
+          <p className="note">
+            Files and publishing changes stay in this browser. The student app
+            is disconnected.
+          </p>
+        </section>
+      </main>
+      <dialog
+        ref={dialog}
+        onCancel={(e) => {
+          if (busy) e.preventDefault();
+          else setError("");
+        }}
+      >
+        <form
+          key={version}
+          onSubmit={(e) => {
+            e.preventDefault();
+            const rest = items.filter((i) => i.id !== editing?.id);
+            if (deleting) return void commit(rest);
+            const data = new FormData(e.currentTarget),
+              upload = data.get("file") as File,
+              title = String(data.get("title")).trim();
+            const file = upload.name ? upload : editing?.file;
+            if (!file?.size || !title)
+              return setError("Enter a title and select a non-empty file.");
+            void commit(
+              [
+                {
+                  id: editing?.id ?? crypto.randomUUID(),
+                  title,
+                  file,
+                  category: String(data.get("category")),
+                  published: data.get("status") === "Published",
+                  updated: Date.now(),
+                },
+                ...rest,
+              ],
+              true,
+            );
+          }}
+        >
+          <h2>
+            {deleting
+              ? "Delete material?"
+              : editing
+                ? "Edit material"
+                : "Add material"}
+            <button
+              type="button"
+              disabled={busy}
+              aria-label="Close"
+              onClick={() => {
+                dialog.current?.close();
+                setError("");
+              }}
+            >
+              <X />
+            </button>
+          </h2>
+          {deleting ? (
+            <p>Delete “{editing?.title}” and its local file permanently?</p>
+          ) : (
+            <>
+              <label>
+                Title
+                <input
+                  name="title"
+                  required
+                  maxLength={120}
+                  defaultValue={editing?.title}
+                />
+              </label>
+              <label>
+                Category
+                <select
+                  name="category"
+                  required
+                  defaultValue={editing?.category || category}
+                >
+                  <option value="">Select category</option>
+                  {categories.map((c) => (
+                    <option key={c}>{c}</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                {editing
+                  ? "Replace " + editing.file.name + " (optional)"
+                  : "Material file"}
+                <input type="file" name="file" required={!editing} />
+              </label>
+              <label>
+                Status
+                <select
+                  name="status"
+                  defaultValue={editing?.published ? "Published" : "Draft"}
+                >
+                  <option>Draft</option>
+                  <option>Published</option>
+                </select>
+              </label>
+              <p>Local preview only. Nothing is sent to students.</p>
+            </>
+          )}
+          {error && <p role="alert">{error}</p>}
+          <button
+            disabled={busy}
+            className={deleting ? "primary danger" : "primary"}
+          >
+            {busy
+              ? "Saving…"
+              : deleting
+                ? "Delete permanently"
+                : "Save material"}
+          </button>
+        </form>
+      </dialog>
+    </>
+  );
+}
+createRoot(document.getElementById("root")!).render(<App />);
