@@ -1,17 +1,41 @@
 # YTDS Edu Tech admin
 
-React, TypeScript and Vite frontend for managing study materials. Developed with Node 24.
+The admin website uses React, TypeScript, Vite, and a Python API backed by SQLite. Use Node 24 and Python 3.13.
 
-Run `npm ci` and then `npm run dev -- --host 127.0.0.1`. Use the URL printed by Vite. Run `npm run build` to type-check and build into dist.
+## Run on Windows
 
-## Local demo
+Open PowerShell in the admin project folder. Install dependencies once:
 
-Sign in with `admin@ytds.test` and `YTDSdemo123!`. The demo session survives a refresh in the same tab. Sign out from the sidebar to end it. The credentials are public and the check runs in the browser.
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r backend/requirements.txt
+npm.cmd ci
+```
 
-The first visit seeds six sample text files. Add a material, pick one of the Android app categories, attach a file and save it as a draft. Reopen it with Edit to mark it Published. Both states are local. Download retrieves the stored file.
+Start the API:
 
-IndexedDB storage is specific to the browser profile and origin, including the port. Clearing site data removes files. Use test content only and one tab at a time.
+```powershell
+.\.venv\Scripts\python.exe -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
+```
 
-## Python integration
+In a second terminal, start the frontend and open the address Vite prints:
 
-Replace load and save in src/library.ts and the file handling in src/main.tsx with authenticated API operations. Agree on category IDs, file limits, access controls and publication rules with the Android and backend teams before deployment.
+```powershell
+npm.cmd run dev -- --host 127.0.0.1 --port 5174
+```
+
+Alternatively, run `npm.cmd run build` before starting the API and open [the built website](http://127.0.0.1:8000/) directly. This mode only needs the Python server running.
+
+## Manage materials
+
+Sign in with the existing demo credentials `admin@ytds.test` and `YTDSdemo123!`. Save an upload as a draft, open it using **Preview**, then use **Publish** from the list. The backend checks file types and enforces the 25 MiB limit. Text uploads must use UTF-8.
+
+Files and metadata are saved in `backend/data/materials.sqlite3`, which Git ignores. The server library starts empty. Materials saved by the older browser-only demo remain in that browser's IndexedDB and are not imported automatically.
+
+The demo sign-in runs in the frontend. The admin API has no real authentication. Run this setup on localhost with test content until server-side authorization is added.
+
+## Android integration
+
+The Android app can use `GET /api/materials` to list published materials. Each result contains `id`, `title`, `category`, `published`, `updated` (Unix milliseconds), and a `file` object with `name`, `type`, `size` in bytes, and a relative `url`. Resolve `file.url` against the API base URL to download. Draft and unpublished file URLs return HTTP 404. The Android client still needs to be wired to these endpoints in its own repo.
+
+[API documentation on localhost](http://127.0.0.1:8000/docs)

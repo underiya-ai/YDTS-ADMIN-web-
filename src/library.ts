@@ -1,61 +1,80 @@
-import { get, set } from "idb-keyval";
-export const categories =
-  "Test Pass|Exam Test|Book Test|Current Affairs|NCERT Test|Previous Year Papers|Paid PDFs|Free PDFs|General Knowledge|Mathematics|Science|Reasoning|English|Hindi|Computer Knowledge|Mock Test|Daily Quiz|Scholarship Test|Job Preparation|Study Notes".split(
-    "|",
-  );
 export type Material = {
   id: string;
   title: string;
   category: string;
   published: boolean;
-  file: File;
   updated: number;
+  file: { name: string; size: number; type: string; url: string };
 };
-const samples = [
-  [
-    "Algebra essentials",
-    "Mathematics",
-    "To solve 2x + 6 = 14, subtract 6 from both sides and divide by 2. The result is x = 4.",
-  ],
-  [
-    "The solar system",
-    "Science",
-    "The four rocky planets are Mercury, Venus, Earth and Mars.",
-  ],
-  [
-    "Parts of speech",
-    "English",
-    "In 'Birds fly quickly', birds is a noun, fly is a verb and quickly is an adverb.",
-  ],
-  [
-    "Indian geography",
-    "General Knowledge",
-    "The Western Ghats run parallel to the western coast of India.",
-  ],
-  [
-    "Number series practice",
-    "Reasoning",
-    "Find the next term in 3, 6, 12, 24. Each term doubles, so the answer is 48.",
-  ],
-  [
-    "Computer fundamentals",
-    "Computer Knowledge",
-    "RAM stores working data temporarily. Its contents are lost when power is removed.",
-  ],
-];
-const key = "ytds-materials-v1";
-export async function load(): Promise<Material[]> {
-  const saved = await get<Material[]>(key);
-  if (saved) return saved;
-  const initial = samples.map(([title, category, body], i) => ({
-    id: String(i),
-    title,
-    category,
-    published: i % 3 !== 2,
-    file: new File([body], title + ".txt", { type: "text/plain" }),
-    updated: Date.now() - i * 86400000,
-  }));
-  await save(initial);
-  return initial;
+
+export type PreviewMaterial = Pick<Material, "title"> & { file: File };
+
+const url = "/api/admin/materials";
+
+async function request(path: string, options?: RequestInit) {
+  const headers = new Headers(options?.headers);
+  headers.set("X-YTDS-Admin", "1");
+  let response: Response;
+  try {
+    response = await fetch(path, { ...options, headers, cache: "no-store" });
+  } catch {
+    throw new Error(
+      "Unable to reach the Python backend. Check that it is running and try again.",
+    );
+  }
+  if (!response.ok) {
+    const payload = await response.json().catch(() => undefined);
+    throw new Error(
+      typeof payload?.detail === "string"
+        ? payload.detail
+        : response.status >= 500
+          ? "The Python backend could not complete this request. Check that it is running and try again."
+          : "The backend rejected this request. Check the details and try again.",
+    );
+  }
+  return response;
 }
-export const save = (items: Material[]) => set(key, items);
+
+export async function load(
+  signal: AbortSignal,
+): Promise<{ categories: string[]; items: Material[] }> {
+  const response = await request(url, { signal });
+  if (!response.headers.get("content-type")?.includes("application/json")) {
+    throw new Error(
+      "The materials API is unavailable. Start the Python backend and try again.",
+    );
+  }
+  return response.json();
+}
+
+export async function saveMaterial(
+  data: FormData,
+  id?: string,
+): Promise<Material> {
+  const response = await request(id ? `${url}/${id}` : url, {
+    method: id ? "PUT" : "POST",
+    body: data,
+  });
+  return response.json();
+}
+
+export async function setPublication(
+  id: string,
+  published: boolean,
+): Promise<Material> {
+  const response = await request(`${url}/${id}/publication`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ published }),
+  });
+  return response.json();
+}
+
+export async function deleteMaterial(id: string) {
+  await request(`${url}/${id}`, { method: "DELETE" });
+}
+
+export async function fetchFile(file: Material["file"]) {
+  const response = await request(file.url);
+  return new File([await response.blob()], file.name, { type: file.type });
+}

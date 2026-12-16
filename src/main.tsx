@@ -21,7 +21,15 @@ import {
   Image,
   Video,
 } from "lucide-react";
-import { load, save, categories, type Material } from "./library";
+import {
+  deleteMaterial,
+  fetchFile,
+  load,
+  saveMaterial,
+  setPublication,
+  type Material,
+  type PreviewMaterial,
+} from "./library";
 import { Login } from "./Login";
 import { formatFileSize, MaterialPreview } from "./MaterialPreview";
 import {
@@ -76,6 +84,8 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
   const [statusMessage, setStatusMessage] = useState("");
+  const [categories, setCategories] = useState<string[]>([]);
+  const [loadAttempt, retryLoad] = useState(0);
   const [query, search] = useState(""),
     [category, select] = useState(""),
     [filter, choose] = useState(0),
@@ -83,24 +93,26 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
   const [editing, edit] = useState<Material>(),
     [deleting, remove] = useState(false);
   const [version, bump] = useState(0);
-  const [preview, setPreview] = useState<Material>();
+  const [preview, setPreview] = useState<PreviewMaterial>();
   const [selectedFile, setSelectedFile] = useState<File>();
   const fileError = selectedFile && validateUpload(selectedFile);
   const displayedFile = selectedFile ?? editing?.file;
   const fileInput = useRef<HTMLInputElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
-    load()
+    const controller = new AbortController();
+    load(controller.signal)
       .then((data) => {
-        setItems(data);
+        if (controller.signal.aborted) return;
+        setItems(data.items);
+        setCategories(data.categories);
         setReady(true);
       })
-      .catch(() =>
-        setError(
-          "Unable to open browser storage. Enable site data and reload.",
-        ),
-      );
-  }, []);
+      .catch((reason: Error) => {
+        if (!controller.signal.aborted) setError(reason.message);
+      });
+    return () => controller.abort();
+  }, [loadAttempt]);
   function open(item?: Material, del = false) {
     bump((v) => v + 1);
     setSelectedFile(undefined);
@@ -116,40 +128,62 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
     select(cat);
     search("");
   }
-  async function commit(next: Material[], reset = false) {
+  async function commit(change: () => Promise<void>, reset = false) {
     if (busy) return false;
     setBusy(true);
     setError("");
     setStatusMessage("");
     try {
-      await save(next);
-      setItems(next);
+      await change();
       if (reset) navigate(0);
       dialog.current?.close();
       return true;
-    } catch {
+    } catch (reason) {
       setError(
-        "Could not save changes. Check available browser storage and try again.",
+        reason instanceof Error
+          ? reason.message
+          : "The request failed. Try again.",
       );
       return false;
     } finally {
       setBusy(false);
     }
   }
+  function updateItem(item: Material) {
+    setItems((current) => [
+      item,
+      ...current.filter((entry) => entry.id !== item.id),
+    ]);
+  }
   async function togglePublication(item: Material) {
     const published = !item.published;
-    const updated = Date.now();
-    const saved = await commit(
-      items.map((entry) =>
-        entry.id === item.id ? { ...entry, published, updated } : entry,
-      ),
-    );
+    const saved = await commit(async () => {
+      updateItem(await setPublication(item.id, published));
+    });
     if (saved) {
       setStatusMessage(
         published
-          ? `“${item.title}” was published locally.`
+          ? `“${item.title}” was published.`
           : `“${item.title}” was moved to Drafts.`,
       );
+    }
+  }
+  async function openFile(item: Material, showPreview: boolean) {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    setStatusMessage(showPreview ? "Loading preview…" : "Preparing download…");
+    try {
+      const file = await fetchFile(item.file);
+      if (showPreview) setPreview({ title: item.title, file });
+      else download(file);
+    } catch (reason) {
+      setError(
+        reason instanceof Error ? reason.message : "Unable to open the file.",
+      );
+    } finally {
+      setStatusMessage("");
+      setBusy(false);
     }
   }
   const groups = [
@@ -199,7 +233,7 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
             <LogOut size={18} /> Sign out
           </button>
           <span>
-            <HardDrive size={16} /> Local preview
+            <HardDrive size={16} /> Local server
           </span>
         </div>
       </aside>
@@ -239,7 +273,18 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
             {statusMessage}
           </div>
           {!ready ? (
-            "Loading library…"
+            error ? (
+              <button
+                onClick={() => {
+                  setError("");
+                  retryLoad((attempt) => attempt + 1);
+                }}
+              >
+                Retry connection
+              </button>
+            ) : (
+              "Loading library…"
+            )
           ) : folders ? (
             <div className="grid">
               {categories.map((cat) => (
@@ -339,11 +384,16 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
                         <button
                           title="Preview"
                           aria-label={`Preview ${title}`}
-                          onClick={() => setPreview(item)}
+                          disabled={busy}
+                          onClick={() => void openFile(item, true)}
                         >
                           <Eye />
                         </button>
-                        <button title="Download" onClick={() => download(file)}>
+                        <button
+                          title="Download"
+                          disabled={busy}
+                          onClick={() => void openFile(item, false)}
+                        >
                           <Download />
                         </button>
                         <button
@@ -377,8 +427,8 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
             </>
           )}
           <p className="note">
-            Files and publishing changes stay in this browser. The student app
-            is disconnected.
+            Materials are stored on the local server. The Android app can use
+            the published materials API once connected.
           </p>
         </section>
       </main>
@@ -393,8 +443,13 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
           key={version}
           onSubmit={(e) => {
             e.preventDefault();
-            const rest = items.filter((i) => i.id !== editing?.id);
-            if (deleting) return void commit(rest);
+            if (deleting && editing) {
+              const id = editing.id;
+              return void commit(async () => {
+                await deleteMaterial(id);
+                setItems((current) => current.filter((item) => item.id !== id));
+              });
+            }
             const data = new FormData(e.currentTarget);
             const upload = fileInput.current?.files?.[0];
             if (upload && validateUpload(upload)) {
@@ -406,20 +461,13 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
             const file = upload ?? editing?.file;
             if (!title || !file)
               return setError("Enter a title and select a file.");
-            void commit(
-              [
-                {
-                  id: editing?.id ?? crypto.randomUUID(),
-                  title,
-                  file,
-                  category: String(data.get("category")),
-                  published: data.get("status") === "Published",
-                  updated: Date.now(),
-                },
-                ...rest,
-              ],
-              true,
-            );
+            data.set("title", title);
+            data.set("published", String(data.get("status") === "Published"));
+            data.delete("status");
+            if (!upload) data.delete("file");
+            void commit(async () => {
+              updateItem(await saveMaterial(data, editing?.id));
+            }, true);
           }}
         >
           <h2>
@@ -441,7 +489,10 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
             </button>
           </h2>
           {deleting ? (
-            <p>Delete “{editing?.title}” and its local file permanently?</p>
+            <p>
+              Delete “{editing?.title}” and its file from the local server
+              permanently?
+            </p>
           ) : (
             <>
               <label>
@@ -527,7 +578,6 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
                   <option>Published</option>
                 </select>
               </label>
-              <p>Local preview only. Nothing is sent to students.</p>
             </>
           )}
           {error && <p role="alert">{error}</p>}

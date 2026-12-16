@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Download, X } from "lucide-react";
-import type { Material } from "./library";
+import type { PreviewMaterial } from "./library";
 
 const PdfPreview = lazy(async () => {
   const { PdfPreview } = await import("./PdfPreview");
@@ -26,7 +26,7 @@ export function MaterialPreview({
   onClose,
   onDownload,
 }: {
-  material: Material;
+  material: PreviewMaterial;
   onClose: () => void;
   onDownload: () => void;
 }) {

@@ -9,7 +9,6 @@
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.2.5",
-    "idb-keyval": "^6.2.2",
     "lucide-react": "^0.560.0",
     "pdfjs-dist": "^6.5.438",
     "react": "^19.2.0",
