@@ -1,6 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Download, X } from "lucide-react";
 import type { Material } from "./library";
+
+const PdfPreview = lazy(async () => {
+  const { PdfPreview } = await import("./PdfPreview");
+  return { default: PdfPreview };
+});
 
 const textPreviewLimit = 128 * 1024;
 
@@ -89,16 +94,9 @@ export function MaterialPreview({
           <p>Unable to preview this file. Download it to open it.</p>
         ) : isPdf ? (
           url && (
-            <object
-              data={url}
-              type="application/pdf"
-              aria-label={`PDF preview of ${title}`}
-            >
-              <p>
-                PDF previews are unavailable in this browser. Download the file
-                to open it.
-              </p>
-            </object>
+            <Suspense fallback={<p role="status">Loading PDF preview…</p>}>
+              <PdfPreview key={url} url={url} />
+            </Suspense>
           )
         ) : isImage ? (
           url && <img src={url} alt={title} onError={() => setFailed(true)} />
