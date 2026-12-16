@@ -69,6 +69,7 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
     [ready, setReady] = useState(false),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
+  const [statusMessage, setStatusMessage] = useState("");
   const [query, search] = useState(""),
     [category, select] = useState(""),
     [filter, choose] = useState(0),
@@ -98,6 +99,7 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
     edit(item);
     remove(del);
     setError("");
+    setStatusMessage("");
     dialog.current?.showModal();
   }
   function navigate(index: number, cat = "") {
@@ -107,19 +109,39 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
     search("");
   }
   async function commit(next: Material[], reset = false) {
+    if (busy) return false;
     setBusy(true);
+    setError("");
+    setStatusMessage("");
     try {
       await save(next);
       setItems(next);
       if (reset) navigate(0);
       dialog.current?.close();
-      setError("");
+      return true;
     } catch {
       setError(
         "Could not save changes. Check available browser storage and try again.",
       );
+      return false;
     } finally {
       setBusy(false);
+    }
+  }
+  async function togglePublication(item: Material) {
+    const published = !item.published;
+    const updated = Date.now();
+    const saved = await commit(
+      items.map((entry) =>
+        entry.id === item.id ? { ...entry, published, updated } : entry,
+      ),
+    );
+    if (saved) {
+      setStatusMessage(
+        published
+          ? `“${item.title}” was published locally.`
+          : `“${item.title}” was moved to Drafts.`,
+      );
     }
   }
   const groups = [
@@ -160,7 +182,12 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
           )}
         </nav>
         <div className="local">
-          <button type="button" className="sign-out" onClick={onSignOut}>
+          <button
+            type="button"
+            className="sign-out"
+            onClick={onSignOut}
+            disabled={busy}
+          >
             <LogOut size={18} /> Sign out
           </button>
           <span>
@@ -192,7 +219,7 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
             </div>
             <button
               className="primary"
-              disabled={!ready}
+              disabled={!ready || busy}
               onClick={() => open()}
             >
               <Plus size={19} />
@@ -200,6 +227,9 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
             </button>
           </div>
           {error && !dialog.current?.open && <p role="alert">{error}</p>}
+          <div role="status" className="publication-message">
+            {statusMessage}
+          </div>
           {!ready ? (
             "Loading library…"
           ) : folders ? (
@@ -290,6 +320,15 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
                       </time>
                       <div className="actions">
                         <button
+                          type="button"
+                          className="publication-action"
+                          aria-label={`${published ? "Unpublish" : "Publish"} ${title}`}
+                          disabled={busy}
+                          onClick={() => void togglePublication(item)}
+                        >
+                          {published ? "Unpublish" : "Publish"}
+                        </button>
+                        <button
                           title="Preview"
                           aria-label={`Preview ${title}`}
                           onClick={() => setPreview(item)}
@@ -299,10 +338,18 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
                         <button title="Download" onClick={() => download(file)}>
                           <Download />
                         </button>
-                        <button title="Edit" onClick={() => open(item)}>
+                        <button
+                          title="Edit"
+                          disabled={busy}
+                          onClick={() => open(item)}
+                        >
                           <Pencil />
                         </button>
-                        <button title="Delete" onClick={() => open(item, true)}>
+                        <button
+                          title="Delete"
+                          disabled={busy}
+                          onClick={() => open(item, true)}
+                        >
                           <Trash2 />
                         </button>
                       </div>

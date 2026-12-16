@@ -350,6 +350,16 @@ small {
 .actions {
   gap: 0;
 }
+.actions .publication-action {
+  color: #2552b7;
+  font-size: 12px;
+  justify-content: center;
+  min-width: 76px;
+}
+.publication-message:not(:empty) {
+  margin-top: 16px;
+  color: #067953;
+}
 .actions svg {
   width: 17px;
   height: 17px;
