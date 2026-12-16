@@ -199,22 +199,33 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
         .toLowerCase()
         .includes(query.trim().toLowerCase()),
   );
+  const currentView = folders ? 3 : filter;
+  const viewTitle = folders
+    ? "Categories"
+    : filter
+      ? filters[filter]
+      : "Study materials";
+  const hasFilters = Boolean(query.trim() || category);
   return (
     <>
       <aside>
         <div className="brand">
-          <GraduationCap size={34} />
-          <strong>
-            YTDS <small>EDU TECH</small>
-          </strong>
+          <span className="brand-mark">
+            <GraduationCap size={24} />
+          </span>
+          <div>
+            <strong>YTDS Edu Tech</strong>
+            <small>Admin console</small>
+          </div>
         </div>
-        <div className="label">CONTENT</div>
-        <nav>
+        <div className="label">Content</div>
+        <nav aria-label="Content">
           {[LibraryBig, CheckCircle2, FilePenLine, FolderOpen].map(
             (Icon, i) => (
               <button
                 key={i}
-                className={(folders ? 3 : filter) === i ? "active" : ""}
+                className={currentView === i ? "active" : ""}
+                aria-current={currentView === i ? "page" : undefined}
                 onClick={() => (i === 3 ? showFolders(true) : navigate(i))}
               >
                 <Icon size={18} />
@@ -232,31 +243,26 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
           >
             <LogOut size={18} /> Sign out
           </button>
-          <span>
-            <HardDrive size={16} /> Local server
-          </span>
         </div>
       </aside>
       <main>
         <header>
-          Admin <ChevronRight size={15} />{" "}
-          <b>{folders ? "Categories" : "Materials"}</b>
-          <span className="avatar">AD</span>
+          <div className="breadcrumb">
+            Content <ChevronRight size={14} aria-hidden="true" />{" "}
+            <b>{viewTitle}</b>
+          </div>
+          <span className="server-status">
+            <HardDrive size={15} /> Local server
+          </span>
         </header>
         <section>
           <div className="heading">
             <div>
-              <h1>
-                {folders
-                  ? "Categories"
-                  : filter
-                    ? filters[filter]
-                    : "Study materials"}
-              </h1>
+              <h1>{viewTitle}</h1>
               <p>
                 {folders
                   ? "Browse materials by app category."
-                  : "Manage learning resources for YTDS Edu Tech."}
+                  : "Upload, review, and publish resources for the learning app."}
               </p>
             </div>
             <button
@@ -268,13 +274,18 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
               Add material
             </button>
           </div>
-          {error && !dialog.current?.open && <p role="alert">{error}</p>}
-          <div role="status" className="publication-message">
+          {error && !dialog.current?.open && (
+            <p className="feedback error-feedback" role="alert">
+              {error}
+            </p>
+          )}
+          <div role="status" className="feedback publication-message">
             {statusMessage}
           </div>
           {!ready ? (
             error ? (
               <button
+                className="secondary"
                 onClick={() => {
                   setError("");
                   retryLoad((attempt) => attempt + 1);
@@ -283,13 +294,17 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
                 Retry connection
               </button>
             ) : (
-              "Loading library…"
+              <p className="feedback" role="status">
+                Loading library…
+              </p>
             )
           ) : folders ? (
             <div className="grid">
               {categories.map((cat) => (
                 <button key={cat} onClick={() => navigate(0, cat)}>
-                  <FolderOpen />
+                  <span className="icon">
+                    <FolderOpen size={19} />
+                  </span>
                   {cat}
                   <b>{items.filter((i) => i.category === cat).length}</b>
                 </button>
@@ -299,7 +314,12 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
             <>
               <div className="stats">
                 {[Layers, CheckCircle2, FilePenLine].map((Icon, i) => (
-                  <button key={i} onClick={() => navigate(i)}>
+                  <button
+                    key={i}
+                    className={filter === i ? "selected" : ""}
+                    aria-pressed={filter === i}
+                    onClick={() => navigate(i)}
+                  >
                     <span className={"icon c" + i}>
                       <Icon />
                     </span>
@@ -310,14 +330,17 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
                   </button>
                 ))}
               </div>
-              <article>
+              <article className="library">
+                <div className="library-heading">
+                  <h2>Material library</h2>
+                </div>
                 <div className="tools">
                   <label className="search">
                     <Search size={18} />
                     <input
                       type="search"
                       aria-label="Search materials"
-                      placeholder="Search materials..."
+                      placeholder="Search by title or file name"
                       value={query}
                       onChange={(e) => search(e.target.value)}
                     />
@@ -332,107 +355,195 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
                       <option key={c}>{c}</option>
                     ))}
                   </select>
+                  {hasFilters && (
+                    <button
+                      className="clear-filters"
+                      type="button"
+                      onClick={() => {
+                        search("");
+                        select("");
+                      }}
+                    >
+                      Clear filters
+                    </button>
+                  )}
                 </div>
-                <div className="row titles">
-                  <span>Material</span>
-                  <span>Category</span>
-                  <span>Status</span>
-                  <span>Last updated</span>
-                  <span>Actions</span>
-                </div>
-                {visible.map((item) => {
-                  const { file, title, published } = item;
-                  const Icon = file.type.startsWith("image")
-                    ? Image
-                    : file.type.startsWith("video")
-                      ? Video
-                      : FileText;
-                  return (
-                    <div className="row" key={item.id}>
-                      <div className="name">
-                        <span className="icon">
-                          <Icon size={19} />
-                        </span>
-                        <div>
-                          {title}
-                          <small>
-                            {file.name} · {formatFileSize(file.size)}
-                          </small>
-                        </div>
-                      </div>
-                      <span>{item.category}</span>
-                      <span className={published ? "live" : "draft"}>
-                        {published ? "Published" : "Draft"}
-                      </span>
-                      <time>
-                        {new Date(item.updated).toLocaleDateString("en-GB", {
-                          day: "numeric",
-                          month: "short",
-                          year: "numeric",
-                        })}
-                      </time>
-                      <div className="actions">
-                        <button
-                          type="button"
-                          className="publication-action"
-                          aria-label={`${published ? "Unpublish" : "Publish"} ${title}`}
-                          disabled={busy}
-                          onClick={() => void togglePublication(item)}
-                        >
-                          {published ? "Unpublish" : "Publish"}
-                        </button>
-                        <button
-                          title="Preview"
-                          aria-label={`Preview ${title}`}
-                          disabled={busy}
-                          onClick={() => void openFile(item, true)}
-                        >
-                          <Eye />
-                        </button>
-                        <button
-                          title="Download"
-                          disabled={busy}
-                          onClick={() => void openFile(item, false)}
-                        >
-                          <Download />
-                        </button>
-                        <button
-                          title="Edit"
-                          disabled={busy}
-                          onClick={() => open(item)}
-                        >
-                          <Pencil />
-                        </button>
-                        <button
-                          title="Delete"
-                          disabled={busy}
-                          onClick={() => open(item, true)}
-                        >
-                          <Trash2 />
-                        </button>
-                      </div>
+                {visible.length > 0 ? (
+                  <div role="table" aria-label="Materials">
+                    <div className="row titles" role="row">
+                      <span role="columnheader">Material</span>
+                      <span role="columnheader">Category</span>
+                      <span role="columnheader">Status</span>
+                      <span role="columnheader">Last updated</span>
+                      <span role="columnheader">Actions</span>
                     </div>
-                  );
-                })}
-                <footer>
-                  {visible.length
-                    ? "Showing " +
-                      visible.length +
-                      " of " +
-                      groups[filter].length +
-                      " materials"
-                    : "No materials found"}
-                </footer>
+                    {visible.map((item) => {
+                      const { file, title, published } = item;
+                      const Icon = file.type.startsWith("image")
+                        ? Image
+                        : file.type.startsWith("video")
+                          ? Video
+                          : FileText;
+                      return (
+                        <div
+                          className="row material-row"
+                          key={item.id}
+                          role="row"
+                        >
+                          <div className="name" role="cell">
+                            <span className="icon">
+                              <Icon size={19} />
+                            </span>
+                            <div>
+                              <button
+                                className="material-title"
+                                disabled={busy}
+                                onClick={() => void openFile(item, true)}
+                              >
+                                {title}
+                              </button>
+                              <small>
+                                {file.name} · {formatFileSize(file.size)}
+                              </small>
+                            </div>
+                          </div>
+                          <span className="material-category" role="cell">
+                            {item.category}
+                          </span>
+                          <span role="cell">
+                            <span className={published ? "live" : "draft"}>
+                              {published ? "Published" : "Draft"}
+                            </span>
+                          </span>
+                          <span className="material-date" role="cell">
+                            <time
+                              dateTime={new Date(item.updated).toISOString()}
+                            >
+                              {new Date(item.updated).toLocaleDateString(
+                                "en-GB",
+                                {
+                                  day: "numeric",
+                                  month: "short",
+                                  year: "numeric",
+                                },
+                              )}
+                            </time>
+                          </span>
+                          <div className="actions" role="cell">
+                            <button
+                              type="button"
+                              className={
+                                published
+                                  ? "publication-action"
+                                  : "publication-action publish"
+                              }
+                              aria-label={`${published ? "Unpublish" : "Publish"} ${title}`}
+                              disabled={busy}
+                              onClick={() => void togglePublication(item)}
+                            >
+                              {published ? "Unpublish" : "Publish"}
+                            </button>
+                            <button
+                              title="Preview"
+                              aria-label={`Preview ${title}`}
+                              disabled={busy}
+                              onClick={() => void openFile(item, true)}
+                            >
+                              <Eye />
+                            </button>
+                            <button
+                              title="Download"
+                              aria-label={`Download ${title}`}
+                              disabled={busy}
+                              onClick={() => void openFile(item, false)}
+                            >
+                              <Download />
+                            </button>
+                            <button
+                              title="Edit"
+                              aria-label={`Edit ${title}`}
+                              disabled={busy}
+                              onClick={() => open(item)}
+                            >
+                              <Pencil />
+                            </button>
+                            <button
+                              title="Delete"
+                              aria-label={`Delete ${title}`}
+                              disabled={busy}
+                              onClick={() => open(item, true)}
+                            >
+                              <Trash2 />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="empty-state">
+                    <span className="icon">
+                      {hasFilters ? (
+                        <Search size={22} />
+                      ) : (
+                        <LibraryBig size={22} />
+                      )}
+                    </span>
+                    <h3>
+                      {hasFilters
+                        ? "No matching materials"
+                        : filter === 1
+                          ? "Nothing published yet"
+                          : filter === 2
+                            ? "No drafts yet"
+                            : "Your library is empty"}
+                    </h3>
+                    <p>
+                      {hasFilters
+                        ? "Try a different search or category."
+                        : filter === 1
+                          ? "Publish a draft to make it available through the materials API."
+                          : "Add a file to start building your library."}
+                    </p>
+                    {hasFilters ? (
+                      <button
+                        className="secondary"
+                        onClick={() => {
+                          search("");
+                          select("");
+                        }}
+                      >
+                        Clear filters
+                      </button>
+                    ) : filter === 1 ? (
+                      <button className="secondary" onClick={() => navigate(2)}>
+                        View drafts
+                      </button>
+                    ) : (
+                      <button
+                        className="secondary"
+                        disabled={busy}
+                        onClick={() => open()}
+                      >
+                        <Plus size={17} /> Add material
+                      </button>
+                    )}
+                  </div>
+                )}
+                {visible.length > 0 && (
+                  <footer role="status">
+                    Showing {visible.length} of {groups[filter].length}{" "}
+                    materials
+                  </footer>
+                )}
               </article>
             </>
           )}
-          <p className="note">
-            Materials are stored on the local server. The Android app can use
-            the published materials API once connected.
-          </p>
         </section>
       </main>
       <dialog
+        className="material-form"
+        aria-labelledby="material-form-title"
         ref={dialog}
         onCancel={(e) => {
           if (busy) e.preventDefault();
@@ -471,11 +582,13 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
           }}
         >
           <h2>
-            {deleting
-              ? "Delete material?"
-              : editing
-                ? "Edit material"
-                : "Add material"}
+            <span id="material-form-title">
+              {deleting
+                ? "Delete material?"
+                : editing
+                  ? "Edit material"
+                  : "Add material"}
+            </span>
             <button
               type="button"
               disabled={busy}
@@ -517,57 +630,57 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
                   ))}
                 </select>
               </label>
-              <label>
-                {editing
-                  ? "Replace " + editing.file.name + " (optional)"
-                  : "Material file"}
-                <input
-                  ref={fileInput}
-                  type="file"
-                  name="file"
-                  accept={uploadAccept}
-                  required={!editing}
-                  onChange={(event) =>
-                    setSelectedFile(event.currentTarget.files?.[0])
-                  }
-                  aria-invalid={fileError ? true : undefined}
-                  aria-describedby={[
-                    "upload-rules",
-                    displayedFile && "upload-details",
-                    fileError && "upload-error",
-                  ]
-                    .filter(Boolean)
-                    .join(" ")}
-                />
-              </label>
-              <p id="upload-rules" className="file-details">
-                {uploadTypeLabel} up to {maxUploadMiB} MiB.
-              </p>
-              {displayedFile && (
-                <p id="upload-details" className="file-details" role="status">
-                  {selectedFile ? "Selected" : "Current file"}{" "}
-                  {displayedFile.name} · {formatFileSize(displayedFile.size)}
+              <div className="upload-box">
+                <label>
+                  {editing ? "Replace file (optional)" : "Material file"}
+                  <input
+                    ref={fileInput}
+                    type="file"
+                    name="file"
+                    accept={uploadAccept}
+                    required={!editing}
+                    onChange={(event) =>
+                      setSelectedFile(event.currentTarget.files?.[0])
+                    }
+                    aria-invalid={fileError ? true : undefined}
+                    aria-describedby={[
+                      "upload-rules",
+                      displayedFile && "upload-details",
+                      fileError && "upload-error",
+                    ]
+                      .filter(Boolean)
+                      .join(" ")}
+                  />
+                </label>
+                <p id="upload-rules" className="file-details">
+                  {uploadTypeLabel} up to {maxUploadMiB} MiB.
                 </p>
-              )}
-              {fileError && (
-                <p id="upload-error" role="alert">
-                  {fileError}
-                </p>
-              )}
-              {selectedFile && (
-                <button
-                  type="button"
-                  className="clear-file"
-                  onClick={() => {
-                    if (!fileInput.current) return;
-                    fileInput.current.value = "";
-                    setSelectedFile(undefined);
-                    fileInput.current.focus();
-                  }}
-                >
-                  Clear selection
-                </button>
-              )}
+                {displayedFile && (
+                  <p id="upload-details" className="file-details" role="status">
+                    {selectedFile ? "Selected" : "Current file"}{" "}
+                    {displayedFile.name} · {formatFileSize(displayedFile.size)}
+                  </p>
+                )}
+                {fileError && (
+                  <p id="upload-error" role="alert">
+                    {fileError}
+                  </p>
+                )}
+                {selectedFile && (
+                  <button
+                    type="button"
+                    className="clear-file"
+                    onClick={() => {
+                      if (!fileInput.current) return;
+                      fileInput.current.value = "";
+                      setSelectedFile(undefined);
+                      fileInput.current.focus();
+                    }}
+                  >
+                    Clear selection
+                  </button>
+                )}
+              </div>
               <label>
                 Status
                 <select
@@ -581,16 +694,29 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
             </>
           )}
           {error && <p role="alert">{error}</p>}
-          <button
-            disabled={busy || Boolean(fileError)}
-            className={deleting ? "primary danger" : "primary"}
-          >
-            {busy
-              ? "Saving…"
-              : deleting
-                ? "Delete permanently"
-                : "Save material"}
-          </button>
+          <div className="form-actions">
+            <button
+              type="button"
+              className="secondary"
+              disabled={busy}
+              onClick={() => {
+                dialog.current?.close();
+                setError("");
+              }}
+            >
+              Cancel
+            </button>
+            <button
+              disabled={busy || Boolean(fileError)}
+              className={deleting ? "primary danger" : "primary"}
+            >
+              {busy
+                ? "Saving…"
+                : deleting
+                  ? "Delete permanently"
+                  : "Save material"}
+            </button>
+          </div>
         </form>
       </dialog>
       {preview && (
