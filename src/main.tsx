@@ -24,6 +24,12 @@ import {
 import { load, save, categories, type Material } from "./library";
 import { Login } from "./Login";
 import { formatFileSize, MaterialPreview } from "./MaterialPreview";
+import {
+  maxUploadMiB,
+  uploadAccept,
+  uploadTypeLabel,
+  validateUpload,
+} from "./uploadValidation";
 import "@fontsource-variable/inter";
 import "./style.css";
 
@@ -79,7 +85,9 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
   const [version, bump] = useState(0);
   const [preview, setPreview] = useState<Material>();
   const [selectedFile, setSelectedFile] = useState<File>();
+  const fileError = selectedFile && validateUpload(selectedFile);
   const displayedFile = selectedFile ?? editing?.file;
+  const fileInput = useRef<HTMLInputElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     load()
@@ -387,12 +395,17 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
             e.preventDefault();
             const rest = items.filter((i) => i.id !== editing?.id);
             if (deleting) return void commit(rest);
-            const data = new FormData(e.currentTarget),
-              upload = data.get("file") as File,
-              title = String(data.get("title")).trim();
-            const file = upload.name ? upload : editing?.file;
-            if (!file?.size || !title)
-              return setError("Enter a title and select a non-empty file.");
+            const data = new FormData(e.currentTarget);
+            const upload = fileInput.current?.files?.[0];
+            if (upload && validateUpload(upload)) {
+              setSelectedFile(upload);
+              fileInput.current?.focus();
+              return;
+            }
+            const title = String(data.get("title")).trim();
+            const file = upload ?? editing?.file;
+            if (!title || !file)
+              return setError("Enter a title and select a file.");
             void commit(
               [
                 {
@@ -458,22 +471,51 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
                   ? "Replace " + editing.file.name + " (optional)"
                   : "Material file"}
                 <input
+                  ref={fileInput}
                   type="file"
                   name="file"
+                  accept={uploadAccept}
                   required={!editing}
                   onChange={(event) =>
                     setSelectedFile(event.currentTarget.files?.[0])
                   }
-                  aria-describedby={
-                    displayedFile ? "upload-details" : undefined
-                  }
+                  aria-invalid={fileError ? true : undefined}
+                  aria-describedby={[
+                    "upload-rules",
+                    displayedFile && "upload-details",
+                    fileError && "upload-error",
+                  ]
+                    .filter(Boolean)
+                    .join(" ")}
                 />
               </label>
+              <p id="upload-rules" className="file-details">
+                {uploadTypeLabel} up to {maxUploadMiB} MiB.
+              </p>
               {displayedFile && (
                 <p id="upload-details" className="file-details" role="status">
                   {selectedFile ? "Selected" : "Current file"}{" "}
                   {displayedFile.name} · {formatFileSize(displayedFile.size)}
                 </p>
+              )}
+              {fileError && (
+                <p id="upload-error" role="alert">
+                  {fileError}
+                </p>
+              )}
+              {selectedFile && (
+                <button
+                  type="button"
+                  className="clear-file"
+                  onClick={() => {
+                    if (!fileInput.current) return;
+                    fileInput.current.value = "";
+                    setSelectedFile(undefined);
+                    fileInput.current.focus();
+                  }}
+                >
+                  Clear selection
+                </button>
               )}
               <label>
                 Status
@@ -490,7 +532,7 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
           )}
           {error && <p role="alert">{error}</p>}
           <button
-            disabled={busy}
+            disabled={busy || Boolean(fileError)}
             className={deleting ? "primary danger" : "primary"}
           >
             {busy

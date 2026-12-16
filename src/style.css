@@ -398,6 +398,10 @@ dialog::backdrop {
   font-size: 13px;
   overflow-wrap: anywhere;
 }
+form .clear-file {
+  justify-self: start;
+  color: #2552b7;
+}
 .preview-content {
   margin-block: 16px;
   padding: 12px;
