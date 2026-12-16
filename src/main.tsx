@@ -9,6 +9,7 @@ import {
   Plus,
   Search,
   Download,
+  Eye,
   Pencil,
   Trash2,
   X,
@@ -22,6 +23,7 @@ import {
 } from "lucide-react";
 import { load, save, categories, type Material } from "./library";
 import { Login } from "./Login";
+import { formatFileSize, MaterialPreview } from "./MaterialPreview";
 import "@fontsource-variable/inter";
 import "./style.css";
 
@@ -74,6 +76,9 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
   const [editing, edit] = useState<Material>(),
     [deleting, remove] = useState(false);
   const [version, bump] = useState(0);
+  const [preview, setPreview] = useState<Material>();
+  const [selectedFile, setSelectedFile] = useState<File>();
+  const displayedFile = selectedFile ?? editing?.file;
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     load()
@@ -89,6 +94,7 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
   }, []);
   function open(item?: Material, del = false) {
     bump((v) => v + 1);
+    setSelectedFile(undefined);
     edit(item);
     remove(del);
     setError("");
@@ -266,7 +272,9 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
                         </span>
                         <div>
                           {title}
-                          <small>{file.name}</small>
+                          <small>
+                            {file.name} · {formatFileSize(file.size)}
+                          </small>
                         </div>
                       </div>
                       <span>{item.category}</span>
@@ -281,6 +289,13 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
                         })}
                       </time>
                       <div className="actions">
+                        <button
+                          title="Preview"
+                          aria-label={`Preview ${title}`}
+                          onClick={() => setPreview(item)}
+                        >
+                          <Eye />
+                        </button>
                         <button title="Download" onClick={() => download(file)}>
                           <Download />
                         </button>
@@ -395,8 +410,24 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
                 {editing
                   ? "Replace " + editing.file.name + " (optional)"
                   : "Material file"}
-                <input type="file" name="file" required={!editing} />
+                <input
+                  type="file"
+                  name="file"
+                  required={!editing}
+                  onChange={(event) =>
+                    setSelectedFile(event.currentTarget.files?.[0])
+                  }
+                  aria-describedby={
+                    displayedFile ? "upload-details" : undefined
+                  }
+                />
               </label>
+              {displayedFile && (
+                <p id="upload-details" className="file-details" role="status">
+                  {selectedFile ? "Selected" : "Current file"}{" "}
+                  {displayedFile.name} · {formatFileSize(displayedFile.size)}
+                </p>
+              )}
               <label>
                 Status
                 <select
@@ -423,6 +454,13 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
           </button>
         </form>
       </dialog>
+      {preview && (
+        <MaterialPreview
+          material={preview}
+          onClose={() => setPreview(undefined)}
+          onDownload={() => download(preview.file)}
+        />
+      )}
     </>
   );
 }
