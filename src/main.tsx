@@ -14,12 +14,14 @@ import {
   X,
   FileText,
   HardDrive,
+  LogOut,
   ChevronRight,
   Layers,
   Image,
   Video,
 } from "lucide-react";
 import { load, save, categories, type Material } from "./library";
+import { Login } from "./Login";
 import "@fontsource-variable/inter";
 import "./style.css";
 
@@ -32,7 +34,35 @@ function download(file: File) {
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 const filters = ["All materials", "Published", "Drafts"];
+const sessionKey = "ytds-demo-session";
+
 function App() {
+  const [signedIn, setSignedIn] = useState(
+    () => sessionStorage.getItem(sessionKey) === "active",
+  );
+
+  if (!signedIn) {
+    return (
+      <Login
+        onSignIn={() => {
+          sessionStorage.setItem(sessionKey, "active");
+          setSignedIn(true);
+        }}
+      />
+    );
+  }
+
+  return (
+    <Dashboard
+      onSignOut={() => {
+        sessionStorage.removeItem(sessionKey);
+        setSignedIn(false);
+      }}
+    />
+  );
+}
+
+function Dashboard({ onSignOut }: { onSignOut: () => void }) {
   const [items, setItems] = useState<Material[]>([]),
     [ready, setReady] = useState(false),
     [error, setError] = useState(""),
@@ -124,7 +154,12 @@ function App() {
           )}
         </nav>
         <div className="local">
-          <HardDrive size={18} /> Local preview
+          <button type="button" className="sign-out" onClick={onSignOut}>
+            <LogOut size={18} /> Sign out
+          </button>
+          <span>
+            <HardDrive size={16} /> Local preview
+          </span>
         </div>
       </aside>
       <main>
