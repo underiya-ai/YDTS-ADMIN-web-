@@ -21,6 +21,7 @@ class PublicationTest(unittest.TestCase):
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
         cls.base = f"http://127.0.0.1:{port}"
+        cls.upload_key = "test-only-contributor-key-1234567890"
         cls.password = "test-only-long-password"
         database = pathlib.Path(cls.temp.name) / "test.sqlite3"
         # Exercise migration from the original materials schema.
@@ -33,7 +34,8 @@ class PublicationTest(unittest.TestCase):
             db.commit()
         env = dict(os.environ, YTDS_DATABASE=str(database),
                    YTDS_ADMIN_PASSWORD=cls.password, YTDS_ADMIN_EMAIL="admin@ytds.test",
-                   YTDS_ALLOWED_HOSTS="127.0.0.1")
+                   YTDS_ALLOWED_HOSTS="127.0.0.1",
+                   YTDS_CONTRIBUTOR_KEYS=json.dumps({"test contributor": cls.upload_key}))
         cls.server = subprocess.Popen(
             [sys.executable, "-m", "uvicorn", "backend.main:app", "--host", "127.0.0.1", "--port", str(port)],
             env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -69,8 +71,12 @@ class PublicationTest(unittest.TestCase):
             body += f'--{boundary}\r\nContent-Disposition: form-data; name="{key}"\r\n\r\n{value}\r\n'.encode()
         body += (f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="notes.txt"'
                  f'\r\nContent-Type: text/plain\r\n\r\nExample notes\r\n--{boundary}--\r\n').encode()
-        status, _ = self.request("/api/submissions", body, "POST",
-                                 {"Content-Type": f"multipart/form-data; boundary={boundary}"})
+        headers = {"Content-Type": f"multipart/form-data; boundary={boundary}"}
+        self.assertEqual(self.request("/api/submissions", body, "POST", headers)[0], 401)
+        headers["X-Upload-Key"] = "invalid"
+        self.assertEqual(self.request("/api/submissions", body, "POST", headers)[0], 401)
+        headers["X-Upload-Key"] = self.upload_key
+        status, _ = self.request("/api/submissions", body, "POST", headers)
         self.assertEqual(status, 201)
         self.assertEqual(json.loads(self.request("/api/materials")[1]), [])
         self.assertEqual(self.request("/api/admin/materials")[0], 401)

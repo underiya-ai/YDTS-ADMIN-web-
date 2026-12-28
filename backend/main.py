@@ -1,4 +1,5 @@
 import os
+import json
 import hashlib
 import hmac
 import secrets
@@ -222,14 +223,28 @@ def submission_categories():
     return {"categories": CATEGORIES}
 
 
-@app.post("/api/submissions", status_code=201)
+CONTRIBUTOR_KEYS = json.loads(os.environ.get("YTDS_CONTRIBUTOR_KEYS", "{}"))
+if not isinstance(CONTRIBUTOR_KEYS, dict) or any(
+    not isinstance(key, str) or len(key) < 32 for key in CONTRIBUTOR_KEYS.values()
+) or len(set(CONTRIBUTOR_KEYS.values())) != len(CONTRIBUTOR_KEYS):
+    raise ValueError("Configure a unique upload key of at least 32 characters per contributor.")
+
+
+def require_contributor(request: Request, x_upload_key: Annotated[str | None, Header()] = None):
+    rate_limit(request, "submission", 5)
+    if not x_upload_key or not any(
+        hmac.compare_digest(x_upload_key.encode(), key.encode())
+        for key in CONTRIBUTOR_KEYS.values()
+    ):
+        raise HTTPException(401, "An authorized contributor upload key is required.")
+
+
+@app.post("/api/submissions", status_code=201, dependencies=[Depends(require_contributor)])
 def submit_material(
-    request: Request,
     title: Annotated[str, Form()],
     category: Annotated[str, Form()],
     file: Annotated[UploadFile, File()],
 ):
-    rate_limit(request, "submission", 5)
     title = validate_details(title, category)
     attachment = read_upload(file)
     with closing(connect()) as db, db:

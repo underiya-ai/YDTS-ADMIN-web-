@@ -37,13 +37,15 @@ export function Submission() {
           <form onSubmit={async (event) => {
             event.preventDefault();
             const data = new FormData(event.currentTarget);
+            const uploadKey = String(data.get("uploadKey"));
+            data.delete("uploadKey");
             const file = data.get("file");
             const problem = file instanceof File ? validateUpload(file) : "Choose a file.";
             if (problem) { setError(problem); return; }
             setError("");
             setBusy(true);
             try {
-              const response = await fetch("/api/submissions", { method: "POST", body: data });
+              const response = await fetch("/api/submissions", { method: "POST", headers: { "X-Upload-Key": uploadKey }, body: data });
               if (!response.ok) {
                 const payload = await response.json().catch(() => ({}));
                 throw new Error(typeof payload.detail === "string" ? payload.detail : "Submission failed.");
@@ -53,6 +55,7 @@ export function Submission() {
               setError(reason instanceof Error ? reason.message : "Submission failed.");
             } finally { setBusy(false); }
           }}>
+            <label>Contributor upload key<input name="uploadKey" type="password" required /></label>
             <label>Title<input name="title" required maxLength={120} /></label>
             <label>Category
               <select name="category" required defaultValue="">
