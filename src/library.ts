@@ -3,6 +3,7 @@ export type Material = {
   title: string;
   category: string;
   published: boolean;
+  pending: boolean;
   updated: number;
   file: { name: string; size: number; type: string; url: string };
 };
@@ -13,7 +14,8 @@ const url = "/api/admin/materials";
 
 async function request(path: string, options?: RequestInit) {
   const headers = new Headers(options?.headers);
-  headers.set("X-YTDS-Admin", "1");
+  const token = sessionStorage.getItem("ytds-admin-token");
+  if (token) headers.set("Authorization", `Bearer ${token}`);
   let response: Response;
   try {
     response = await fetch(path, { ...options, headers, cache: "no-store" });
@@ -33,6 +35,15 @@ async function request(path: string, options?: RequestInit) {
     );
   }
   return response;
+}
+
+export async function signIn(email: string, password: string): Promise<string> {
+  const response = await request("/api/admin/login", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email, password }),
+  });
+  return (await response.json()).token;
 }
 
 export async function load(

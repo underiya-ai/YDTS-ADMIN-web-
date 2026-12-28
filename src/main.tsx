@@ -31,6 +31,7 @@ import {
   type PreviewMaterial,
 } from "./library";
 import { Login } from "./Login";
+import { Submission } from "./Submission";
 import { formatFileSize, MaterialPreview } from "./MaterialPreview";
 import {
   maxUploadMiB,
@@ -50,18 +51,21 @@ function download(file: File) {
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 const filters = ["All materials", "Published", "Drafts"];
-const sessionKey = "ytds-demo-session";
+const sessionKey = "ytds-admin-token";
 
 function App() {
   const [signedIn, setSignedIn] = useState(
-    () => sessionStorage.getItem(sessionKey) === "active",
+    () => Boolean(sessionStorage.getItem(sessionKey)),
   );
 
+  if (new URLSearchParams(window.location.search).get("submit") === "1") {
+    return <Submission />;
+  }
   if (!signedIn) {
     return (
       <Login
-        onSignIn={() => {
-          sessionStorage.setItem(sessionKey, "active");
+        onSignIn={(token) => {
+          sessionStorage.setItem(sessionKey, token);
           setSignedIn(true);
         }}
       />
@@ -84,6 +88,7 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
   const [statusMessage, setStatusMessage] = useState("");
+  const [pendingOnly, setPendingOnly] = useState(false);
   const [categories, setCategories] = useState<string[]>([]);
   const [loadAttempt, retryLoad] = useState(0);
   const [query, search] = useState(""),
@@ -123,6 +128,7 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
     dialog.current?.showModal();
   }
   function navigate(index: number, cat = "") {
+    setPendingOnly(false);
     showFolders(false);
     choose(index);
     select(cat);
@@ -191,7 +197,7 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
     items.filter((i) => i.published),
     items.filter((i) => !i.published),
   ];
-  const visible = groups[filter].filter(
+  const visible = (pendingOnly ? items.filter((i) => i.pending) : groups[filter]).filter(
     (i) =>
       (!category || category === i.category) &&
       [i.title, i.file.name, i.category]
@@ -199,8 +205,8 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
         .toLowerCase()
         .includes(query.trim().toLowerCase()),
   );
-  const currentView = folders ? 3 : filter;
-  const viewTitle = folders
+  const currentView = pendingOnly ? 4 : folders ? 3 : filter;
+  const viewTitle = pendingOnly ? "Pending submissions" : folders
     ? "Categories"
     : filter
       ? filters[filter]
@@ -226,13 +232,23 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
                 key={i}
                 className={currentView === i ? "active" : ""}
                 aria-current={currentView === i ? "page" : undefined}
-                onClick={() => (i === 3 ? showFolders(true) : navigate(i))}
+                onClick={() => {
+                  if (i === 3) { setPendingOnly(false); showFolders(true); }
+                  else navigate(i);
+                }}
               >
                 <Icon size={18} />
                 {["Materials", "Published", "Drafts", "Categories"][i]}
               </button>
             ),
           )}
+          <button
+            className={pendingOnly ? "active" : ""}
+            aria-current={pendingOnly ? "page" : undefined}
+            onClick={() => { setPendingOnly(true); showFolders(false); select(""); search(""); }}
+          >
+            <FilePenLine size={18} /> Pending submissions
+          </button>
         </nav>
         <div className="local">
           <button
@@ -252,19 +268,26 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
             <b>{viewTitle}</b>
           </div>
           <span className="server-status">
-            <HardDrive size={15} /> Local server
+            <HardDrive size={15} /> Materials server
           </span>
+          <a href="?submit=1" target="_blank" rel="noreferrer">Public submission form</a>
         </header>
         <section>
           <div className="heading">
             <div>
               <h1>{viewTitle}</h1>
               <p>
-                {folders
+                {pendingOnly
+                  ? "Review visitor uploads before approving them for the app."
+                  : folders
                   ? "Browse materials by app category."
                   : "Upload, review, and publish resources for the learning app."}
               </p>
             </div>
+            {pendingOnly && <button className="secondary" disabled={busy} onClick={() => {
+              setError("");
+              retryLoad((attempt) => attempt + 1);
+            }}>Refresh submissions</button>}
             <button
               className="primary"
               disabled={!ready || busy}
@@ -412,7 +435,7 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
                           </span>
                           <span role="cell">
                             <span className={published ? "live" : "draft"}>
-                              {published ? "Published" : "Draft"}
+                              {item.pending ? "Pending" : published ? "Published" : "Draft"}
                             </span>
                           </span>
                           <span className="material-date" role="cell">
@@ -437,11 +460,11 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
                                   ? "publication-action"
                                   : "publication-action publish"
                               }
-                              aria-label={`${published ? "Unpublish" : "Publish"} ${title}`}
+                              aria-label={`${item.pending ? "Approve" : published ? "Unpublish" : "Publish"} ${title}`}
                               disabled={busy}
                               onClick={() => void togglePublication(item)}
                             >
-                              {published ? "Unpublish" : "Publish"}
+                              {item.pending ? "Approve" : published ? "Unpublish" : "Publish"}
                             </button>
                             <button
                               title="Preview"

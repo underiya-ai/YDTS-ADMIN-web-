@@ -1,5 +1,12 @@
 import os
+import json
+import hashlib
+import hmac
+import secrets
 import sqlite3
+import threading
+import time
+from collections import defaultdict, deque
 from contextlib import asynccontextmanager, closing
 from pathlib import Path
 from time import time_ns
@@ -7,7 +14,7 @@ from typing import Annotated
 from urllib.parse import quote
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, FastAPI, File, Form, Header, HTTPException, Response, UploadFile
+from fastapi import APIRouter, Depends, FastAPI, File, Form, Header, HTTPException, Request, Response, UploadFile
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -33,7 +40,12 @@ FILE_TYPES = {
     ".md": "text/markdown",
     ".csv": "text/csv",
 }
-METADATA = "id, title, category, published, updated, filename, content_type, file_size"
+METADATA = "id, title, category, published, pending, updated, filename, content_type, file_size"
+ADMIN_PASSWORD = os.environ.get("YTDS_ADMIN_PASSWORD", "")
+ADMIN_EMAIL = os.environ.get("YTDS_ADMIN_EMAIL", "admin@ytds.test").strip().lower()
+TOKEN_SECONDS = 8 * 60 * 60
+_attempts = defaultdict(deque)
+_attempt_lock = threading.Lock()
 
 
 def connect():
@@ -52,6 +64,7 @@ async def lifespan(_app: FastAPI):
                 title TEXT NOT NULL,
                 category TEXT NOT NULL,
                 published INTEGER NOT NULL CHECK (published IN (0, 1)),
+                pending INTEGER NOT NULL DEFAULT 0 CHECK (pending IN (0, 1)),
                 updated INTEGER NOT NULL,
                 filename TEXT NOT NULL,
                 content_type TEXT NOT NULL,
@@ -59,22 +72,73 @@ async def lifespan(_app: FastAPI):
                 content BLOB NOT NULL
             )
         """)
+        columns = {row["name"] for row in db.execute("PRAGMA table_info(materials)")}
+        if "pending" not in columns:
+            db.execute("ALTER TABLE materials ADD COLUMN pending INTEGER NOT NULL DEFAULT 0")
     yield
 
 
-def admin_request(x_ytds_admin: Annotated[str | None, Header()] = None):
-    # A custom header blocks cross-site browser requests. It is not authentication.
-    if x_ytds_admin != "1":
-        raise HTTPException(403, "Send the X-YTDS-Admin header from the local admin web.")
+def rate_limit(request: Request, action: str, limit: int):
+    key = (action, request.client.host if request.client else "unknown")
+    now = time.monotonic()
+    with _attempt_lock:
+        # Remove expired keys so arbitrary addresses cannot accumulate forever.
+        for old_key in list(_attempts):
+            queue = _attempts[old_key]
+            while queue and queue[0] <= now - 600:
+                queue.popleft()
+            if not queue:
+                del _attempts[old_key]
+        queue = _attempts[key]
+        if len(queue) >= limit:
+            raise HTTPException(429, "Too many attempts. Try again in 10 minutes.")
+        queue.append(now)
+
+
+def sign_token(payload: str):
+    return hmac.new(ADMIN_PASSWORD.encode(), payload.encode(), hashlib.sha256).hexdigest()
+
+
+def admin_request(authorization: Annotated[str | None, Header()] = None):
+    if len(ADMIN_PASSWORD) < 12 or not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(401, "Admin sign-in required.")
+    token = authorization.removeprefix("Bearer ")
+    try:
+        expiry, nonce, signature = token.split(".")
+        payload = f"{expiry}.{nonce}"
+        valid = int(expiry) > int(time.time()) and hmac.compare_digest(signature, sign_token(payload))
+    except (ValueError, TypeError):
+        valid = False
+    if not valid:
+        raise HTTPException(401, "Admin session expired. Sign in again.")
 
 
 app = FastAPI(title="YTDS Materials API", lifespan=lifespan)
-app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "[::1]"])
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=[
+    host.strip() for host in os.environ.get("YTDS_ALLOWED_HOSTS", "localhost,127.0.0.1,[::1]").split(",") if host.strip()
+])
 admin = APIRouter(prefix="/api/admin/materials", dependencies=[Depends(admin_request)])
 
 
 class Publication(BaseModel):
     published: bool
+
+
+class AdminLogin(BaseModel):
+    email: str
+    password: str
+
+
+@app.post("/api/admin/login")
+def admin_login(login: AdminLogin, request: Request):
+    rate_limit(request, "login", 10)
+    if len(ADMIN_PASSWORD) < 12:
+        raise HTTPException(503, "Admin sign-in is not configured on the server.")
+    if not (hmac.compare_digest(login.email.strip().lower().encode(), ADMIN_EMAIL.encode())
+            and hmac.compare_digest(login.password.encode(), ADMIN_PASSWORD.encode())):
+        raise HTTPException(401, "Email or password is incorrect.")
+    payload = f"{int(time.time()) + TOKEN_SECONDS}.{secrets.token_hex(16)}"
+    return {"token": f"{payload}.{sign_token(payload)}"}
 
 
 def now_ms():
@@ -83,7 +147,7 @@ def now_ms():
 
 def describe(row: sqlite3.Row, *, public: bool = False):
     prefix = "/api/materials" if public else "/api/admin/materials"
-    return {
+    result = {
         "id": row["id"],
         "title": row["title"],
         "category": row["category"],
@@ -96,6 +160,9 @@ def describe(row: sqlite3.Row, *, public: bool = False):
             "url": f"{prefix}/{row['id']}/file",
         },
     }
+    if not public:
+        result["pending"] = bool(row["pending"])
+    return result
 
 
 def get_metadata(db: sqlite3.Connection, material_id: str):
@@ -151,6 +218,44 @@ def read_upload(file: UploadFile):
     return filename, media_type, len(content), content
 
 
+@app.get("/api/submissions")
+def submission_categories():
+    return {"categories": CATEGORIES}
+
+
+CONTRIBUTOR_KEYS = json.loads(os.environ.get("YTDS_CONTRIBUTOR_KEYS", "{}"))
+if not isinstance(CONTRIBUTOR_KEYS, dict) or any(
+    not isinstance(key, str) or len(key) < 32 for key in CONTRIBUTOR_KEYS.values()
+) or len(set(CONTRIBUTOR_KEYS.values())) != len(CONTRIBUTOR_KEYS):
+    raise ValueError("Configure a unique upload key of at least 32 characters per contributor.")
+
+
+def require_contributor(request: Request, x_upload_key: Annotated[str | None, Header()] = None):
+    rate_limit(request, "submission", 5)
+    if not x_upload_key or not any(
+        hmac.compare_digest(x_upload_key.encode(), key.encode())
+        for key in CONTRIBUTOR_KEYS.values()
+    ):
+        raise HTTPException(401, "An authorized contributor upload key is required.")
+
+
+@app.post("/api/submissions", status_code=201, dependencies=[Depends(require_contributor)])
+def submit_material(
+    title: Annotated[str, Form()],
+    category: Annotated[str, Form()],
+    file: Annotated[UploadFile, File()],
+):
+    title = validate_details(title, category)
+    attachment = read_upload(file)
+    with closing(connect()) as db, db:
+        db.execute("""
+            INSERT INTO materials
+            (id, title, category, published, pending, updated, filename, content_type, file_size, content)
+            VALUES (?, ?, ?, 0, 1, ?, ?, ?, ?, ?)
+        """, (str(uuid4()), title, category, now_ms(), *attachment))
+    return {"message": "Submitted for admin approval."}
+
+
 @admin.get("")
 def list_materials():
     with closing(connect()) as db:
@@ -186,8 +291,8 @@ def edit_material(
     file: Annotated[UploadFile | None, File()] = None,
 ):
     title = validate_details(title, category)
-    query = "UPDATE materials SET title = ?, category = ?, published = ?, updated = ?"
-    values = (title, category, published, now_ms())
+    query = "UPDATE materials SET title = ?, category = ?, published = ?, updated = ?, pending = CASE WHEN ? THEN 0 ELSE pending END"
+    values = (title, category, published, now_ms(), published)
     if file is not None:
         query += ", filename = ?, content_type = ?, file_size = ?, content = ?"
         values += read_upload(file)
@@ -200,8 +305,8 @@ def edit_material(
 def change_publication(material_id: UUID, change: Publication):
     with closing(connect()) as db, db:
         db.execute(
-            "UPDATE materials SET published = ?, updated = ? WHERE id = ?",
-            (change.published, now_ms(), str(material_id)),
+            "UPDATE materials SET published = ?, updated = ?, pending = CASE WHEN ? THEN 0 ELSE pending END WHERE id = ?",
+            (change.published, now_ms(), change.published, str(material_id)),
         )
         return get_metadata(db, str(material_id))
 
